@@ -113,8 +113,7 @@ static const kernel_cap_t userns_restricted_caps = {
 };
 
 // If @target_ns is restricted, then reject @cap if present in userns_restricted_caps
-static bool cap_userns_restricted(const struct cred *cred, struct user_namespace *target_ns,
-		int cap, unsigned int opts)
+static bool cap_userns_restricted(const struct cred *cred, struct user_namespace *target_ns, int cap, unsigned int opts)
 {
 	/*
 	 * Our userns restrictions don't apply to a capability
@@ -123,7 +122,7 @@ static bool cap_userns_restricted(const struct cred *cred, struct user_namespace
 	if (!cap_raised(userns_restricted_caps, cap))
 		return false;
 
-	/* Our userns restrictions don't apply if this check is called 
+	/* Our userns restrictions don't apply if this check is called
 	 * with CAP_OPT_USERNS_EXEMPT_OPERATION
 	 */
 	if (opts & CAP_OPT_USERNS_EXEMPT_OPERATION)

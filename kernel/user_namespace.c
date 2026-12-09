@@ -1416,7 +1416,7 @@ bool userns_restricted(const struct user_namespace *ns)
 		return false;
 
 	/* If at any point in the namespace tree between ns
-	 * and the initial user namespace the owner is non-root, then our 
+	 * and the initial user namespace the owner is non-root, then our
 	 * userns restriction applies.
 	 */
 	while (ns != &init_user_ns) {
@@ -1426,7 +1426,7 @@ bool userns_restricted(const struct user_namespace *ns)
 		ns = ns->parent;
 	}
 
-	/* 
+	/*
 	 * Here, all namespaces in the parent chain are root-owned, so our userns
 	 * restriction doesn't apply (we only care about unprivileged userns).
 	 */

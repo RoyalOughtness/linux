@@ -2722,7 +2722,7 @@ static struct net *rtnl_link_get_net_by_nlattr(struct net *src_net,
 	return net;
 }
 
-/* 
+/*
  * There are necessary exceptions to the CAP_NET_ADMIN prohibition
  * for restricted userns, needed for setting up loopback interfaces for network namespaces
  * created by e.g. bwrap and systemd. This function returns whether the
@@ -2766,8 +2766,8 @@ static bool rtnl_userns_exempt(const struct sk_buff *skb, const struct user_name
 			link_header->ifi_family == AF_UNSPEC &&
 			link_header->ifi_change == IFF_UP &&
 			link_header->ifi_index == LOOPBACK_IFINDEX;
-	} 
-	
+	}
+
 	// All other requests are covered by our userns restrictions
 	return false;
 }
@@ -2775,7 +2775,6 @@ static bool rtnl_userns_exempt(const struct sk_buff *skb, const struct user_name
 // A wrapper around netlink_ns_capable that handles userns exemptions
 static bool rtnl_ns_capable(const struct sk_buff *skb, struct user_namespace *ns, int cap)
 {
-
 	/*
 	 * If a request is exempt from userns restrictions, make a capability check while
 	 * passing CAP_OPT_USERNS_EXEMPT_OPERATION so the exemption is applied.
@@ -2786,10 +2785,10 @@ static bool rtnl_ns_capable(const struct sk_buff *skb, struct user_namespace *ns
 		const struct file *opener_file = netlink_parms->sk->sk_socket->file;
 		const struct cred *sender_cred = current_cred();
 
-		/* Uses the same logic as stock: if the request specifies the destination, 
-		 * check only the cred of the sender. Otherwise, check the creds of both the 
+		/* Uses the same logic as stock: if the request specifies the destination,
+		 * check only the cred of the sender. Otherwise, check the creds of both the
 		 * sender and the opener.
-		 * https://github.com/torvalds/linux/blob/master/net/netlink/af_netlink.c#L848 
+		 * https://github.com/torvalds/linux/blob/master/net/netlink/af_netlink.c#L848
 		 */
 		return (request_specifies_destination ||
 			security_capable(opener_file->f_cred, ns, cap, CAP_OPT_USERNS_EXEMPT_OPERATION) == 0) &&
