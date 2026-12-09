@@ -7369,5 +7369,3 @@ void __init rtnetlink_init(void)
 		panic("Could not create rtnl_net workq");
 #endif
 }
-
-

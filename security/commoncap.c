@@ -105,6 +105,47 @@ static inline int cap_capable_helper(const struct cred *cred,
 	/* We never get here */
 }
 
+/*
+ * Other caps are needed for secureblue use cases (bwrap, trivalent, etc.)
+ */
+static const kernel_cap_t userns_restricted_caps = {
+	BIT_ULL(CAP_NET_ADMIN) | BIT_ULL(CAP_NET_RAW)
+};
+
+// If @target_ns is restricted, then reject @cap if present in userns_restricted_caps
+static bool cap_userns_restricted(const struct cred *cred, struct user_namespace *target_ns,
+		int cap, unsigned int opts)
+{
+	/*
+	 * Our userns restrictions don't apply to a capability
+	 * that is not in userns_restricted_caps
+	 */
+	if (!cap_raised(userns_restricted_caps, cap))
+		return false;
+
+	/* Our userns restrictions don't apply if this check is called 
+	 * with CAP_OPT_USERNS_EXEMPT_OPERATION
+	 */
+	if (opts & CAP_OPT_USERNS_EXEMPT_OPERATION)
+		return false;
+
+	bool is_init_user_ns = cred->user_ns == &init_user_ns;
+	bool is_cap_raised = cap_raised(cred->cap_effective, cap);
+
+	/*
+	 * Our userns restrictions don't apply to caps held in the initial userns.
+	 * Those are caps raised on the process itself, rather than granted over a
+	 * userns its user created.
+	 */
+	if (is_init_user_ns && is_cap_raised)
+		return false;
+
+	/*
+	 * If none of the exceptions apply, then userns_restricted() applies
+	 */
+	return userns_restricted(target_ns);
+}
+
 /**
  * cap_capable - Determine whether a task has a particular effective capability
  * @cred: The credentials to use
@@ -131,47 +172,6 @@ int cap_capable(const struct cred *cred, struct user_namespace *target_ns,
 
 	trace_cap_capable(cred, target_ns, cred_ns, cap, ret);
 	return ret;
-}
-
-/*
- * Other caps are needed for secureblue use cases (bwrap, trivalent, etc.)
- */
-static const kernel_cap_t userns_restricted_caps = {
-	BIT_ULL(CAP_NET_ADMIN) | BIT_ULL(CAP_NET_RAW)
-};
-
-// If @target_ns is restricted, then reject @cap if present in userns_restricted caps
-static bool cap_userns_restricted(const struct cred *cred, struct user_namespace *target_ns,
-		int cap, unsigned int opts)
-{
-	/*
-	 * Our userns restrictions don't apply to a capability
-	 * that is not in userns_restricted_caps
-	 */
-	if (!cap_raised(userns_restricted_caps, cap))
-		return false;
-
-	/* Our userns restrictions don't apply if this check is called 
-	 * with CAP_OPT_USERNS_EXEMPT_OPERATION
-	 */
-	if (opts & CAP_OPT_USERNS_EXEMPT_OPERATION)
-		return false;
-
-	bool is_init_user_ns = cred->user_ns == &init_user_ns
-	bool is_cap_raised = cap_raised(cred->cap_effective, cap)
-
-	/*
-	 * Our userns restrictions don't apply to caps held in the initial userns.
-	 * Those are caps raised on the process itself, rather than granted over a
-	 * userns its user created.
-	 */
-	if (is_init_user_ns && is_cap_raised)
-		return false;
-
-	/*
-	 * If none of the exceptions apply, then we restrict the cap if the sysctl is 1
-	 */
-	return userns_restricted(target_ns);
 }
 
 /**
