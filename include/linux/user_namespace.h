@@ -207,6 +207,7 @@ extern bool in_userns(const struct user_namespace *ancestor,
 		       const struct user_namespace *child);
 extern bool current_in_userns(const struct user_namespace *target_ns);
 struct ns_common *ns_get_owner(struct ns_common *ns);
+bool userns_restricted(const struct user_namespace *ns);
 #else
 
 static inline struct user_namespace *get_user_ns(struct user_namespace *ns)
@@ -250,6 +251,11 @@ static inline bool current_in_userns(const struct user_namespace *target_ns)
 static inline struct ns_common *ns_get_owner(struct ns_common *ns)
 {
 	return ERR_PTR(-EPERM);
+}
+
+static inline bool userns_restricted(const struct user_namespace *ns)
+{
+	return false;
 }
 #endif
 

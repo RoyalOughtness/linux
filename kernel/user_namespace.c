@@ -22,6 +22,7 @@
 #include <linux/bsearch.h>
 #include <linux/sort.h>
 #include <linux/nstree.h>
+#include <linux/sysctl.h>
 
 static struct kmem_cache *user_ns_cachep __ro_after_init;
 static DEFINE_MUTEX(userns_state_mutex);
@@ -1406,10 +1407,49 @@ const struct proc_ns_operations userns_operations = {
 	.get_parent	= ns_get_owner,
 };
 
+static __read_mostly int sysctl_userns_restricted;
+
+bool userns_restricted(const struct user_namespace *ns)
+{
+	// If the sysctl is 0 then our userns restriction doesn't apply
+	if (!READ_ONCE(sysctl_userns_restricted))
+		return false;
+
+	/* If at any point in the namespace tree between ns
+	 * and the initial user namespace the owner is non-root, then our 
+	 * userns restriction applies.
+	 */
+	while (ns != &init_user_ns) {
+		if (!uid_eq(ns->owner, GLOBAL_ROOT_UID))
+			return true;
+
+		ns = ns->parent;
+	}
+
+	/* 
+	 * Here, all namespaces in the parent chain are root-owned, so our userns
+	 * restriction doesn't apply (we only care about unprivileged userns).
+	 */
+	return false;
+}
+
+static const struct ctl_table userns_restricted_sysctls[] = {
+	{
+		.procname	    = "userns_restricted",
+		.data		    = &sysctl_userns_restricted,
+		.maxlen		    = sizeof(sysctl_userns_restricted),
+		.mode		    = 0644,
+		.proc_handler	= proc_dointvec_minmax, // keep values between extra1 and extra2
+		.extra1		    = SYSCTL_ZERO,
+		.extra2		    = SYSCTL_ONE,
+	},
+};
+
 static __init int user_namespaces_init(void)
 {
 	user_ns_cachep = KMEM_CACHE(user_namespace, SLAB_PANIC | SLAB_ACCOUNT);
 	ns_tree_add(&init_user_ns);
+	register_sysctl_init("kernel", userns_restricted_sysctls);
 	return 0;
 }
 subsys_initcall(user_namespaces_init);

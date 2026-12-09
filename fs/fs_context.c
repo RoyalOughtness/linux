@@ -242,6 +242,20 @@ int generic_parse_monolithic(struct fs_context *fc, void *data)
 }
 EXPORT_SYMBOL(generic_parse_monolithic);
 
+// Only permit a restricted user namespace to mount a narrow set of fs types
+static bool userns_may_mount(const struct user_namespace *ns, const struct file_system_type *fs_type)
+{
+	if (!userns_restricted(ns))
+		return true;
+
+	// The first 4 are used by bwrap and systemd, the last one by podman
+	static const char * const allowed_fs_for_userns[] = {
+		"tmpfs", "proc", "devpts", "mqueue", "overlay",
+	};
+
+	return match_string(allowed_fs_for_userns, ARRAY_SIZE(allowed_fs_for_userns), fs_type->name) >= 0;
+}
+
 /**
  * alloc_fs_context - Create a filesystem context.
  * @fs_type: The filesystem type.
@@ -263,6 +277,16 @@ static struct fs_context *alloc_fs_context(struct file_system_type *fs_type,
 {
 	struct fs_context *fc;
 	int ret = -ENOMEM;
+
+	/*
+	 * The mount is a kernel mount if the SB_KERNMOUNT flag is set (a kern_mount call)
+	 * or FS_CONTEXT_FOR_SUBMOUNT is the purpose of the mount (a kernel initiated submount). If it's not
+	 * a kernel mount, then return EPERM if the fs isn't permitted for unprivileged
+	 * userns and the ns is restricted.
+	 */
+	bool is_kernel_mount = (sb_flags & SB_KERNMOUNT) || purpose == FS_CONTEXT_FOR_SUBMOUNT;
+	if (!is_kernel_mount && !userns_may_mount(current_user_ns(), fs_type))
+		return ERR_PTR(-EPERM);
 
 	fc = kzalloc_obj(struct fs_context, GFP_KERNEL_ACCOUNT);
 	if (!fc)

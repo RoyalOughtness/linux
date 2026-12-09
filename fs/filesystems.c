@@ -18,6 +18,7 @@
 #include <linux/uaccess.h>
 #include <linux/fs_parser.h>
 #include <linux/rculist.h>
+#include <linux/user_namespace.h>
 
 /*
  * Read-mostly filesystem drivers list.
@@ -397,6 +398,10 @@ struct file_system_type *get_fs_type(const char *name)
 	int len = dot ? dot - name : strlen(name);
 
 	fs = __get_fs_type(name, len);
+	// Don't load the module if the fs isn't already loaded and the userns is restricted
+	if (!fs && userns_restricted(current_user_ns()))
+		return NULL;
+
 	if (!fs && (request_module("fs-%.*s", len, name) == 0)) {
 		fs = __get_fs_type(name, len);
 		if (!fs)

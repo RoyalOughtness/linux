@@ -39,6 +39,8 @@
 #include <linux/bpf.h>
 
 #include <linux/uaccess.h>
+#include <linux/cred.h>
+#include <linux/user_namespace.h>
 
 #include <linux/inet.h>
 #include <linux/netdevice.h>
@@ -2720,6 +2722,84 @@ static struct net *rtnl_link_get_net_by_nlattr(struct net *src_net,
 	return net;
 }
 
+/* 
+ * There are necessary exceptions to the CAP_NET_ADMIN prohibition
+ * for restricted userns, needed for setting up loopback interfaces for network namespaces
+ * created by e.g. bwrap and systemd. This function returns whether the
+ * request in @skb is required for those operations.
+ */
+static bool rtnl_userns_exempt(const struct sk_buff *skb, const struct user_namespace *ns)
+{
+	const struct nlmsghdr *netlink_header = nlmsg_hdr(skb);
+	int request_type = netlink_header->nlmsg_type;
+	bool is_address_request = request_type == RTM_NEWADDR || request_type == RTM_DELADDR;
+	bool is_link_request = request_type == RTM_NEWLINK || request_type == RTM_SETLINK;
+
+	/* A user namespace that is not restricted needs no exemption. */
+	if (!userns_restricted(ns))
+		return false;
+
+	/*
+	 * An operation is exempt if it's an address request creating/deleting an
+	 * IPv4/IPv6 address for the loopback interface.
+	 */
+	if (is_address_request) {
+		const struct ifaddrmsg *address_header =
+			nlmsg_payload(netlink_header, sizeof(*address_header));
+
+		return address_header &&
+			(address_header->ifa_family == AF_INET ||
+			address_header->ifa_family == AF_INET6) &&
+			address_header->ifa_index == LOOPBACK_IFINDEX;
+	}
+
+	/* 
+	 * An operation is exempt if it's a new link or set link request carrying only the header,
+	 * such that it is limited to making changes to interface flags, and it exclusively
+	 * changes IFF_UP on the loopback interface.
+	 */
+	if (is_link_request) {
+		const struct ifinfomsg *link_header = nlmsg_data(netlink_header);
+		bool link_header_only = nlmsg_attrlen(netlink_header, sizeof(*link_header)) == 0;
+
+		return link_header_only &&
+			link_header->ifi_family == AF_UNSPEC &&
+			link_header->ifi_change == IFF_UP &&
+			link_header->ifi_index == LOOPBACK_IFINDEX;
+	} 
+	
+	// All other requests are covered by our userns restrictions
+	return false;
+}
+
+// A wrapper around netlink_ns_capable that handles userns exemptions
+static bool rtnl_ns_capable(const struct sk_buff *skb, struct user_namespace *ns, int cap)
+{
+
+	/*
+	 * If a request is exempt from userns restrictions, make a capability check while
+	 * passing CAP_OPT_USERNS_EXEMPT_OPERATION so the exemption is applied.
+	 */
+	if (rtnl_userns_exempt(skb, ns)) {
+		const struct netlink_skb_parms *netlink_parms = &NETLINK_CB(skb);
+		bool request_specifies_destination = netlink_parms->flags & NETLINK_SKB_DST;
+		const struct file *opener_file = netlink_parms->sk->sk_socket->file;
+		const struct cred *sender_cred = current_cred();
+
+		/* Uses the same logic as stock: if the request specifies the destination, 
+		 * check only the cred of the sender. Otherwise, check the creds of both the 
+		 * sender and the opener.
+		 * https://github.com/torvalds/linux/blob/master/net/netlink/af_netlink.c#L848 
+		 */
+		return (request_specifies_destination ||
+			security_capable(opener_file->f_cred, ns, cap, CAP_OPT_USERNS_EXEMPT_OPERATION) == 0) &&
+			security_capable(sender_cred, ns, cap, CAP_OPT_USERNS_EXEMPT_OPERATION) == 0;
+	}
+
+	// Use the stock kernel handler for everything other than exempt requests
+	return netlink_ns_capable(skb, ns, cap);
+}
+
 static struct net *rtnl_link_get_net_capable(const struct sk_buff *skb,
 					     struct net *src_net,
 					     struct nlattr *tb[], int cap)
@@ -2730,7 +2810,7 @@ static struct net *rtnl_link_get_net_capable(const struct sk_buff *skb,
 	if (IS_ERR(net))
 		return net;
 
-	if (!netlink_ns_capable(skb, net->user_ns, cap)) {
+	if (!rtnl_ns_capable(skb, net->user_ns, cap)) {
 		put_net(net);
 		return ERR_PTR(-EPERM);
 	}
@@ -7061,7 +7141,7 @@ static int rtnetlink_rcv_msg(struct sk_buff *skb, struct nlmsghdr *nlh,
 	family = ((struct rtgenmsg *)nlmsg_data(nlh))->rtgen_family;
 	kind = rtnl_msgtype_kind(type);
 
-	if (kind != RTNL_KIND_GET && !netlink_net_capable(skb, CAP_NET_ADMIN))
+	if (kind != RTNL_KIND_GET && !rtnl_ns_capable(skb, net->user_ns, CAP_NET_ADMIN))
 		return -EPERM;
 
 	rcu_read_lock();
@@ -7289,3 +7369,5 @@ void __init rtnetlink_init(void)
 		panic("Could not create rtnl_net workq");
 #endif
 }
+
+
