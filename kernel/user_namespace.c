@@ -1449,7 +1449,7 @@ static __init int user_namespaces_init(void)
 {
 	user_ns_cachep = KMEM_CACHE(user_namespace, SLAB_PANIC | SLAB_ACCOUNT);
 	ns_tree_add(&init_user_ns);
-	register_sysctl_init("kernel", userns_restricted_sysctls);
+	register_sysctl_init("kernel/secureblue", userns_restricted_sysctls);
 	return 0;
 }
 subsys_initcall(user_namespaces_init);

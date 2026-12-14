@@ -399,8 +399,10 @@ struct file_system_type *get_fs_type(const char *name)
 
 	fs = __get_fs_type(name, len);
 	// Don't load the module if the fs isn't already loaded and the userns is restricted
-	if (!fs && userns_restricted(current_user_ns()))
+	if (!fs && userns_restricted(current_user_ns())) {
+		pr_warn_once("userns_restricted: not loading fs modules for restricted userns\n");
 		return NULL;
+	}
 
 	if (!fs && (request_module("fs-%.*s", len, name) == 0)) {
 		fs = __get_fs_type(name, len);

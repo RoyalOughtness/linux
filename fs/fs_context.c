@@ -242,7 +242,7 @@ int generic_parse_monolithic(struct fs_context *fc, void *data)
 }
 EXPORT_SYMBOL(generic_parse_monolithic);
 
-// Only permit a restricted user namespace to mount a narrow set of fs types
+/* Only permit a restricted user namespace to mount a narrow set of fs types */
 static bool userns_may_mount(const struct user_namespace *ns, const struct file_system_type *fs_type)
 {
 	if (!userns_restricted(ns))

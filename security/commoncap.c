@@ -112,7 +112,7 @@ static const kernel_cap_t userns_restricted_caps = {
 	BIT_ULL(CAP_NET_ADMIN) | BIT_ULL(CAP_NET_RAW)
 };
 
-// If @target_ns is restricted, then reject @cap if present in userns_restricted_caps
+/* If @target_ns is restricted, then reject @cap if present in userns_restricted_caps */
 static bool cap_userns_restricted(const struct cred *cred, struct user_namespace *target_ns, int cap, unsigned int opts)
 {
 	/*
@@ -150,7 +150,7 @@ static bool cap_userns_restricted(const struct cred *cred, struct user_namespace
  * @cred: The credentials to use
  * @target_ns:  The user namespace of the resource being accessed
  * @cap: The capability to check for
- * @opts: Bitmask of options defined in include/linux/security.h (unused)
+ * @opts: Bitmask of options defined in include/linux/security.h
  *
  * Determine whether the nominated task has the specified capability amongst
  * its effective set, returning 0 if it does, -ve if it does not.
@@ -166,7 +166,7 @@ int cap_capable(const struct cred *cred, struct user_namespace *target_ns,
 {
 	const struct user_namespace *cred_ns = cred->user_ns;
 	int ret = cap_capable_helper(cred, target_ns, cred_ns, cap);
-	if (cap_userns_restricted(cred, target_ns, cap, opts))
+	if (!ret && cap_userns_restricted(cred, target_ns, cap, opts))
 		ret = -EPERM;
 
 	trace_cap_capable(cred, target_ns, cred_ns, cap, ret);

@@ -2730,14 +2730,14 @@ static struct net *rtnl_link_get_net_by_nlattr(struct net *src_net,
  */
 static bool rtnl_userns_exempt(const struct sk_buff *skb, const struct user_namespace *ns)
 {
+	/* A user namespace that is not restricted needs no exemption. */
+	if (!userns_restricted(ns))
+		return false;
+
 	const struct nlmsghdr *netlink_header = nlmsg_hdr(skb);
 	int request_type = netlink_header->nlmsg_type;
 	bool is_address_request = request_type == RTM_NEWADDR || request_type == RTM_DELADDR;
 	bool is_link_request = request_type == RTM_NEWLINK || request_type == RTM_SETLINK;
-
-	/* A user namespace that is not restricted needs no exemption. */
-	if (!userns_restricted(ns))
-		return false;
 
 	/*
 	 * An operation is exempt if it's an address request creating/deleting an
@@ -2772,7 +2772,7 @@ static bool rtnl_userns_exempt(const struct sk_buff *skb, const struct user_name
 	return false;
 }
 
-// A wrapper around netlink_ns_capable that handles userns exemptions
+/* A wrapper around netlink_ns_capable that handles userns exemptions */
 static bool rtnl_ns_capable(const struct sk_buff *skb, struct user_namespace *ns, int cap)
 {
 	/*
@@ -2782,7 +2782,6 @@ static bool rtnl_ns_capable(const struct sk_buff *skb, struct user_namespace *ns
 	if (rtnl_userns_exempt(skb, ns)) {
 		const struct netlink_skb_parms *netlink_parms = &NETLINK_CB(skb);
 		bool request_specifies_destination = netlink_parms->flags & NETLINK_SKB_DST;
-		const struct file *opener_file = netlink_parms->sk->sk_socket->file;
 		const struct cred *sender_cred = current_cred();
 
 		/* Uses the same logic as stock: if the request specifies the destination,
@@ -2790,9 +2789,18 @@ static bool rtnl_ns_capable(const struct sk_buff *skb, struct user_namespace *ns
 		 * sender and the opener.
 		 * https://github.com/torvalds/linux/blob/master/net/netlink/af_netlink.c#L848
 		 */
-		return (request_specifies_destination ||
-			security_capable(opener_file->f_cred, ns, cap, CAP_OPT_USERNS_EXEMPT_OPERATION) == 0) &&
-			security_capable(sender_cred, ns, cap, CAP_OPT_USERNS_EXEMPT_OPERATION) == 0;
+		if (!request_specifies_destination) {
+			const struct file *opener_file = netlink_parms->sk->sk_socket->file;
+
+			if (security_capable(opener_file->f_cred, ns, cap, CAP_OPT_USERNS_EXEMPT_OPERATION) != 0)
+				return false;
+		}
+
+		if (security_capable(sender_cred, ns, cap, CAP_OPT_USERNS_EXEMPT_OPERATION) != 0)
+			return false;
+
+		current->flags |= PF_SUPERPRIV;
+		return true;
 	}
 
 	// Use the stock kernel handler for everything other than exempt requests
