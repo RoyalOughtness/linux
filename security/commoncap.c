@@ -166,8 +166,13 @@ int cap_capable(const struct cred *cred, struct user_namespace *target_ns,
 {
 	const struct user_namespace *cred_ns = cred->user_ns;
 	int ret = cap_capable_helper(cred, target_ns, cred_ns, cap);
-	if (!ret && cap_userns_restricted(cred, target_ns, cap, opts))
+	if (!ret && cap_userns_restricted(cred, target_ns, cap, opts)) {
+		// Don't log checks the caller asked not to audit
+		if (!(opts & CAP_OPT_NOAUDIT))
+			pr_warn_ratelimited("userns_restricted: not granting cap %d for restricted userns\n",
+				cap);
 		ret = -EPERM;
+	}
 
 	trace_cap_capable(cred, target_ns, cred_ns, cap, ret);
 	return ret;

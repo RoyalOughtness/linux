@@ -285,8 +285,11 @@ static struct fs_context *alloc_fs_context(struct file_system_type *fs_type,
 	 * userns and the ns is restricted.
 	 */
 	bool is_kernel_mount = (sb_flags & SB_KERNMOUNT) || purpose == FS_CONTEXT_FOR_SUBMOUNT;
-	if (!is_kernel_mount && !userns_may_mount(current_user_ns(), fs_type))
+	if (!is_kernel_mount && !userns_may_mount(current_user_ns(), fs_type)) {
+		pr_warn_once("userns_restricted: not mounting fs '%s' for restricted userns\n",
+			fs_type->name);
 		return ERR_PTR(-EPERM);
+	}
 
 	fc = kzalloc_obj(struct fs_context, GFP_KERNEL_ACCOUNT);
 	if (!fc)
